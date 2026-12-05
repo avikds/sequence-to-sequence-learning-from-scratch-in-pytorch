@@ -757,3 +757,147 @@ def learning_rate(epoch, lr=0.7, decay_start=5.0):
     # Apply the required successive halvings.
     return float(lr / (2 ** num_halvings))
 
+# Step 10 - train_seq2seq
+def train_seq2seq(
+    model,
+    examples,
+    epochs,
+    batch_size=32,
+    lr=0.7,
+    decay_start=5.0,
+    max_norm=5.0,
+    seed=0
+):
+    """
+    Train a Seq2Seq model using the training procedure from the paper.
+
+    Training uses plain SGD without momentum, length-bucketed batches,
+    sentence-level negative log-likelihood, gradient clipping, and
+    the specified learning-rate decay schedule.
+
+    Args:
+        model (torch.nn.Module): Seq2Seq model to train.
+        examples (list): List of (src_ids, tgt_in, tgt_out) triples.
+        epochs (float): Total number of training epochs. Fractional
+            values are supported.
+        batch_size (int): Maximum number of examples per batch.
+        lr (float): Initial learning rate for SGD.
+        decay_start (float): Epoch at which learning-rate decay begins.
+        max_norm (float): Maximum allowed combined gradient norm.
+        seed (int): Base random seed for batch shuffling.
+
+    Returns:
+        list: Training loss values as Python floats, one per
+            optimization step.
+
+    Notes:
+        - Uses plain SGD without momentum.
+        - Batches are grouped by source sequence length.
+        - The learning rate is calculated separately at every step.
+        - Training stops when the fractional epoch progress reaches
+          the requested number of epochs.
+    """
+
+    if batch_size <= 0:
+        raise ValueError("batch_size must be a positive integer.")
+
+    if epochs < 0:
+        raise ValueError("epochs must be non-negative.")
+
+    # Set the model to training mode.
+    model.train()
+
+    # Return an empty loss history if there are no training examples.
+    if len(examples) == 0:
+        return []
+
+    # Calculate the number of optimization steps per complete epoch.
+    steps_per_epoch = math.ceil(len(examples) / batch_size)
+
+    # Extract the source sequence length of every example.
+    lengths = [len(example[0]) for example in examples]
+
+    # Determine the device used by the model.
+    device = next(model.parameters()).device
+
+    # Store the loss from every optimization step.
+    losses = []
+
+    # Iterate over complete and partial epochs.
+    for epoch in range(math.ceil(epochs)):
+
+        # Create length-bucketed batches.
+        # The seed changes for each epoch to shuffle batch order.
+        batches = bucket_batches(
+            lengths,
+            batch_size,
+            seed + epoch
+        )
+
+        # Process each batch in the current epoch.
+        for i, batch_indices in enumerate(batches):
+
+            # Calculate fractional training progress.
+            progress = epoch + i / steps_per_epoch
+
+            # Stop immediately when the requested training duration
+            # has been reached.
+            if progress >= epochs:
+                return losses
+
+            # Retrieve the examples belonging to the current batch.
+            batch_examples = [
+                examples[idx] for idx in batch_indices
+            ]
+
+            # Separate source sequences, decoder inputs, and targets.
+            src_seqs = [example[0] for example in batch_examples]
+            tgt_in_seqs = [example[1] for example in batch_examples]
+            tgt_out_seqs = [example[2] for example in batch_examples]
+
+            # Pad the three groups of sequences independently.
+            src, src_lengths = pad_batch(src_seqs)
+            tgt_in, _ = pad_batch(tgt_in_seqs)
+            tgt_out, _ = pad_batch(tgt_out_seqs)
+
+            # Move model inputs and targets to the model's device.
+            src = src.to(device)
+            tgt_in = tgt_in.to(device)
+            tgt_out = tgt_out.to(device)
+
+            # Forward pass: encode the source and decode the target input.
+            logits = model(src, src_lengths, tgt_in)
+
+            # Calculate sentence-level negative log-likelihood.
+            loss = sentence_nll(logits, tgt_out)
+
+            # Clear gradients from the previous optimization step.
+            model.zero_grad()
+
+            # Backpropagate the loss.
+            loss.backward()
+
+            # Clip the combined gradient norm.
+            clip_gradient_norm(
+                model.parameters(),
+                max_norm=max_norm
+            )
+
+            # Calculate the learning rate for the current progress.
+            current_lr = learning_rate(
+                progress,
+                lr=lr,
+                decay_start=decay_start
+            )
+
+            # Update parameters using plain SGD without momentum.
+            with torch.no_grad():
+                for param in model.parameters():
+                    if param.grad is not None:
+                        param -= current_lr * param.grad
+
+            # Record the loss as a Python float.
+            losses.append(loss.item())
+
+    return losses
+

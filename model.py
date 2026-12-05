@@ -316,3 +316,77 @@ def pad_batch(seqs):
 
     return ids, lengths
 
+# Step 4 - Encoder
+import torch.nn as nn
+
+
+class Encoder(nn.Module):
+    """
+    Multi-layer LSTM encoder for sequence-to-sequence learning.
+
+    Converts source token IDs into embeddings and processes them
+    through a stacked LSTM. Returns the final hidden and cell states
+    for each sentence, excluding any right-padding tokens.
+    """
+
+    def __init__(self, vocab_size, embed_dim=32, hidden_dim=64, num_layers=2):
+        """
+        Initialize the encoder.
+
+        Args:
+            vocab_size (int): Number of tokens in the source vocabulary.
+            embed_dim (int): Dimension of token embeddings.
+            hidden_dim (int): Number of hidden units in each LSTM layer.
+            num_layers (int): Number of stacked LSTM layers.
+        """
+        super().__init__()
+
+        # Convert source token IDs into dense embeddings.
+        self.embedding = nn.Embedding(vocab_size, embed_dim)
+
+        # Stacked LSTM that processes embedded source sequences.
+        self.lstm = nn.LSTM(
+            input_size=embed_dim,
+            hidden_size=hidden_dim,
+            num_layers=num_layers,
+            batch_first=True
+        )
+
+    def forward(self, src, lengths):
+        """
+        Encode a batch of source sentences.
+
+        Args:
+            src (torch.Tensor): Padded source token IDs of shape (B, T).
+            lengths (torch.Tensor): Original source lengths of shape (B,).
+
+        Returns:
+            tuple:
+                h (torch.Tensor): Final hidden states of shape
+                    (num_layers, B, hidden_dim).
+                c (torch.Tensor): Final cell states of shape
+                    (num_layers, B, hidden_dim).
+
+        Padding tokens are excluded from LSTM processing using
+        packed sequences.
+        """
+
+        # Convert source token IDs into embeddings: (B, T, embed_dim).
+        embedded = self.embedding(src)
+
+        # Pack sequences so the LSTM processes only actual words,
+        # excluding right-padding tokens.
+        packed = nn.utils.rnn.pack_padded_sequence(
+            embedded,
+            lengths.cpu(),
+            batch_first=True,
+            enforce_sorted=False
+        )
+
+        # Process the packed sequences through the stacked LSTM.
+        # The returned states correspond to each sentence's last
+        # real word, regardless of the amount of padding.
+        _, (h, c) = self.lstm(packed)
+
+        return h, c
+

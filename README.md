@@ -13,6 +13,7 @@ python scaffold.py
 - [x] **1.** make_pairs
 - [x] **2.** encode_pair
 - [x] **3.** bucket_batches
+- [x] **4.** Encoder
 
 ---
 

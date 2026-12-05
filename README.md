@@ -14,6 +14,7 @@ python scaffold.py
 - [x] **2.** encode_pair
 - [x] **3.** bucket_batches
 - [x] **4.** Encoder
+- [x] **5.** Decoder
 
 ---
 

@@ -390,3 +390,67 @@ class Encoder(nn.Module):
 
         return h, c
 
+# Step 5 - Decoder
+class Decoder(nn.Module):
+    """
+    Multi-layer LSTM decoder for sequence-to-sequence learning.
+
+    Takes target token IDs as input and generates vocabulary logits
+    at every time step. Its initial hidden and cell states are supplied
+    by the encoder's final states.
+    """
+
+    def __init__(self, vocab_size, embed_dim=32, hidden_dim=64, num_layers=2):
+        """
+        Initialize the decoder.
+
+        Args:
+            vocab_size (int): Number of tokens in the target vocabulary.
+            embed_dim (int): Dimension of token embeddings.
+            hidden_dim (int): Number of hidden units in each LSTM layer.
+            num_layers (int): Number of stacked LSTM layers.
+        """
+        super().__init__()
+
+        # Convert target token IDs into dense embeddings.
+        self.embedding = nn.Embedding(vocab_size, embed_dim)
+
+        # Stacked LSTM that processes the embedded target sequence.
+        self.lstm = nn.LSTM(
+            input_size=embed_dim,
+            hidden_size=hidden_dim,
+            num_layers=num_layers,
+            batch_first=True
+        )
+
+        # Project each LSTM output into the target vocabulary space.
+        self.out = nn.Linear(hidden_dim, vocab_size)
+
+    def forward(self, tokens, state):
+        """
+        Generate vocabulary logits for a batch of target sequences.
+
+        Args:
+            tokens (torch.Tensor): Target token IDs of shape (B, T).
+            state (tuple): Initial (h, c) states, each of shape
+                (num_layers, B, hidden_dim).
+
+        Returns:
+            tuple:
+                logits (torch.Tensor): Vocabulary logits of shape
+                    (B, T, vocab_size).
+                new_state (tuple): Updated (h, c) states returned
+                    by the LSTM.
+        """
+
+        # Convert target token IDs into embeddings: (B, T, embed_dim).
+        embedded = self.embedding(tokens)
+
+        # Process the embedded sequence using the supplied LSTM state.
+        outputs, new_state = self.lstm(embedded, state)
+
+        # Generate vocabulary logits for every time step.
+        logits = self.out(outputs)
+
+        return logits, new_state
+

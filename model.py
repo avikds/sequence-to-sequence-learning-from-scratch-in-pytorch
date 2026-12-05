@@ -728,3 +728,32 @@ def clip_gradient_norm(parameters, max_norm=5.0):
     # Return the norm before clipping.
     return original_norm
 
+# Step 9 - learning_rate
+def learning_rate(epoch, lr=0.7, decay_start=5.0):
+    """
+    Calculate the learning rate using the specified decay schedule.
+
+    Before decay_start, the learning rate remains constant.
+    Starting at decay_start, it is halved immediately and then
+    halved again after every additional half epoch.
+
+    Args:
+        epoch (float): Number of completed training epochs.
+        lr (float): Initial learning rate.
+        decay_start (float): Epoch at which learning-rate decay begins.
+
+    Returns:
+        float: Learning rate corresponding to the current epoch.
+    """
+
+    # Keep the learning rate constant before the decay period.
+    if epoch < decay_start:
+        return float(lr)
+
+    # Calculate the number of half-epoch intervals elapsed
+    # since decay began. The first halving occurs immediately.
+    num_halvings = math.floor((epoch - decay_start) * 2) + 1
+
+    # Apply the required successive halvings.
+    return float(lr / (2 ** num_halvings))
+

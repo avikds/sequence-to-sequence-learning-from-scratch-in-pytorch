@@ -18,6 +18,7 @@ python scaffold.py
 - [x] **6.** Seq2Seq
 - [x] **7.** sentence_nll
 - [x] **8.** clip_gradient_norm
+- [x] **9.** learning_rate
 
 ---
 

@@ -1210,3 +1210,117 @@ def beam_search(model, src_ids, beam_size, max_len=40):
         # Handle the case where no decoding steps were performed.
         return [], 0.0
 
+# Step 13 - corpus_bleu
+from collections import Counter
+
+
+def corpus_bleu(candidates, references, max_n=4):
+    """
+    Calculate corpus-level BLEU score on a scale of 0 to 100.
+
+    Uses clipped n-gram precision, geometric mean, and brevity
+    penalty to evaluate a collection of candidate translations
+    against their corresponding reference translations.
+
+    Args:
+        candidates (list): List of candidate translations, where
+            each translation is a list of tokens.
+        references (list): List of reference translations, where
+            each reference is a list of tokens.
+        max_n (int): Maximum n-gram order to consider.
+
+    Returns:
+        float: Corpus BLEU score between 0 and 100.
+
+    Notes:
+        - Each candidate has exactly one corresponding reference.
+        - N-gram matches are clipped against reference counts.
+        - Precision is calculated over the entire corpus.
+        - The geometric mean is used to combine n-gram precisions.
+        - The brevity penalty penalizes overly short translations.
+        - Returns 0.0 if any n-gram precision is zero.
+    """
+
+    if len(candidates) != len(references):
+        raise ValueError(
+            "Candidates and references must have the same length."
+        )
+
+    if not isinstance(max_n, int) or max_n <= 0:
+        raise ValueError("max_n must be a positive integer.")
+
+    # Calculate the total candidate and reference lengths.
+    candidate_length = sum(len(candidate) for candidate in candidates)
+    reference_length = sum(len(reference) for reference in references)
+
+    # Return zero if the candidates contain no tokens.
+    if candidate_length == 0:
+        return 0.0
+
+    # Store the corpus-level n-gram precisions.
+    precisions = []
+
+    # Calculate clipped precision for every n-gram order.
+    for n in range(1, max_n + 1):
+
+        clipped_matches = 0
+        total_candidate_ngrams = 0
+
+        # Process each candidate and its corresponding reference.
+        for candidate, reference in zip(candidates, references):
+
+            # Count candidate n-grams.
+            candidate_ngrams = Counter(
+                tuple(candidate[i:i + n])
+                for i in range(len(candidate) - n + 1)
+            )
+
+            # Count reference n-grams.
+            reference_ngrams = Counter(
+                tuple(reference[i:i + n])
+                for i in range(len(reference) - n + 1)
+            )
+
+            # Count the total candidate n-grams.
+            total_candidate_ngrams += sum(
+                candidate_ngrams.values()
+            )
+
+            # Calculate clipped matches.
+            # Each candidate n-gram can match at most as many times
+            # as it occurs in its corresponding reference.
+            for ngram, count in candidate_ngrams.items():
+                clipped_matches += min(
+                    count,
+                    reference_ngrams[ngram]
+                )
+
+        # Avoid division by zero when no n-grams are available.
+        if total_candidate_ngrams == 0:
+            return 0.0
+
+        # Calculate corpus-level precision for this n-gram order.
+        precision = clipped_matches / total_candidate_ngrams
+
+        # BLEU is zero if any n-gram precision is zero.
+        if precision == 0:
+            return 0.0
+
+        precisions.append(precision)
+
+    # Calculate the brevity penalty.
+    if candidate_length > reference_length:
+        brevity_penalty = 1.0
+    else:
+        brevity_penalty = math.exp(
+            1.0 - reference_length / candidate_length
+        )
+
+    # Calculate the geometric mean of n-gram precisions.
+    geometric_mean = math.exp(
+        sum(math.log(p) for p in precisions) / max_n
+    )
+
+    # Return the BLEU score on a 0-100 scale.
+    return float(100.0 * brevity_penalty * geometric_mean)
+

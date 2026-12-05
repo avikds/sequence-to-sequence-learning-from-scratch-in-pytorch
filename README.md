@@ -22,6 +22,7 @@ python scaffold.py
 - [x] **10.** train_seq2seq
 - [x] **11.** greedy_decode
 - [x] **12.** beam_search
+- [x] **13.** corpus_bleu
 
 ---
 

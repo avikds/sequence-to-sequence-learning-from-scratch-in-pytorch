@@ -16,6 +16,7 @@ python scaffold.py
 - [x] **4.** Encoder
 - [x] **5.** Decoder
 - [x] **6.** Seq2Seq
+- [x] **7.** sentence_nll
 
 ---
 

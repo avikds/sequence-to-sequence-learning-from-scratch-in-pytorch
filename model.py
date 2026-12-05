@@ -533,3 +533,133 @@ class Seq2Seq(nn.Module):
 
         return logits
 
+# Step 7 - sentence_nll
+import math
+import torch.nn.functional as F
+
+
+def sentence_nll(logits, tgt_out):
+    """
+    Calculate the batch-averaged sentence-level negative log-likelihood.
+
+    The negative log-probabilities are summed across all non-padding
+    target positions in each sentence, then averaged across the batch.
+
+    Args:
+        logits (torch.Tensor): Model output logits of shape (B, T, V),
+            where B is batch size, T is sequence length, and V is
+            target vocabulary size.
+        tgt_out (torch.Tensor): Target token IDs of shape (B, T),
+            padded with PAD.
+
+    Returns:
+        torch.Tensor: Scalar tensor containing the average sentence
+            negative log-likelihood across the batch.
+
+    Notes:
+        - PAD positions are ignored.
+        - Loss is summed within each sentence.
+        - Loss is averaged across the batch, not across tokens.
+    """
+
+    # Calculate the negative log-probability for every target position.
+    # Transpose logits from (B, T, V) to (B, V, T) for cross_entropy.
+    token_losses = F.cross_entropy(
+        logits.transpose(1, 2),
+        tgt_out,
+        reduction="none",
+        ignore_index=PAD
+    )
+
+    # Sum the non-padding token losses within each sentence.
+    sentence_losses = token_losses.sum(dim=1)
+
+    # Average the sentence losses across the batch.
+    return sentence_losses.mean()
+
+
+def perplexity(model, examples, batch_size=256):
+    """
+    Calculate corpus-level perplexity over a collection of examples.
+
+    Evaluates the model in evaluation mode without computing gradients.
+    Processes examples in batches to avoid unnecessary memory usage.
+
+    Args:
+        model (torch.nn.Module): Trained Seq2Seq model.
+        examples (list): List of (src_ids, tgt_in, tgt_out) tuples.
+        batch_size (int): Number of examples processed per batch.
+
+    Returns:
+        float: Corpus-level perplexity, calculated as the exponential
+            of total negative log-likelihood divided by the total
+            number of non-padding target tokens.
+
+    Notes:
+        - The model is switched to evaluation mode.
+        - Gradient computation is disabled.
+        - Padding is handled using pad_batch().
+        - Negative log-likelihood is accumulated across all batches.
+        - Perplexity is normalized by the total number of valid
+          target tokens, not by the number of sentences.
+    """
+
+    if batch_size <= 0:
+        raise ValueError("batch_size must be a positive integer.")
+
+    if len(examples) == 0:
+        raise ValueError("examples must not be empty.")
+
+    # Switch the model to evaluation mode.
+    model.eval()
+
+    # Determine the device on which the model parameters reside.
+    device = next(model.parameters()).device
+
+    total_nll = 0.0
+    total_tokens = 0
+
+    # Disable gradient computation during evaluation.
+    with torch.no_grad():
+
+        # Process examples in consecutive batches.
+        for start in range(0, len(examples), batch_size):
+            chunk = examples[start:start + batch_size]
+
+            # Separate source inputs, decoder inputs, and expected outputs.
+            src_seqs = [example[0] for example in chunk]
+            tgt_in_seqs = [example[1] for example in chunk]
+            tgt_out_seqs = [example[2] for example in chunk]
+
+            # Pad all three groups of sequences.
+            src, src_lengths = pad_batch(src_seqs)
+            tgt_in, _ = pad_batch(tgt_in_seqs)
+            tgt_out, _ = pad_batch(tgt_out_seqs)
+
+            # Move model inputs and targets to the model's device.
+            src = src.to(device)
+            tgt_in = tgt_in.to(device)
+            tgt_out = tgt_out.to(device)
+
+            # Generate decoder logits.
+            logits = model(src, src_lengths, tgt_in)
+
+            # Accumulate negative log-likelihood over all valid tokens.
+            batch_nll = F.cross_entropy(
+                logits.reshape(-1, logits.size(-1)),
+                tgt_out.reshape(-1),
+                reduction="sum",
+                ignore_index=PAD
+            )
+
+            total_nll += batch_nll.item()
+
+            # Count only non-padding target tokens.
+            total_tokens += (tgt_out != PAD).sum().item()
+
+    if total_tokens == 0:
+        raise ValueError("No non-padding target tokens found in examples.")
+
+    # Corpus-level perplexity.
+    return math.exp(total_nll / total_tokens)
+

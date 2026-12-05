@@ -1324,3 +1324,138 @@ def corpus_bleu(candidates, references, max_n=4):
     # Return the BLEU score on a 0-100 scale.
     return float(100.0 * brevity_penalty * geometric_mean)
 
+# Step 14 - reversal_experiment
+def reversal_experiment(
+    train_pairs,
+    test_pairs,
+    epochs,
+    batch_size=32,
+    seed=0,
+    hidden_dim=64,
+    num_layers=2,
+    init_range=0.32
+):
+    """
+    Compare Seq2Seq models trained on normal and reversed source sentences.
+
+    Both models use identical initial weights and training settings.
+    The experiment evaluates each model using test perplexity and
+    corpus BLEU after greedy decoding.
+
+    Args:
+        train_pairs (list): Training sentence pairs in the form
+            (source_words, target_words).
+        test_pairs (list): Test sentence pairs in the same format.
+        epochs (float): Number of training epochs.
+        batch_size (int): Training batch size.
+        seed (int): Random seed used for model initialization
+            and batch shuffling.
+        hidden_dim (int): Number of hidden units in each LSTM layer.
+        num_layers (int): Number of stacked LSTM layers.
+        init_range (float): Uniform parameter initialization range.
+
+    Returns:
+        dict: Results containing two experiment configurations:
+
+            {
+                "forward": {
+                    "model": trained forward model,
+                    "losses": training loss history,
+                    "perplexity": test perplexity,
+                    "bleu": test corpus BLEU score
+                },
+                "reversed": {
+                    "model": trained reversed model,
+                    "losses": training loss history,
+                    "perplexity": test perplexity,
+                    "bleu": test corpus BLEU score
+                }
+            }
+
+    Notes:
+        - Both models begin with identical parameter initialization.
+        - Target sentences are never reversed.
+        - The learning-rate decay starts at max(0, epochs - 2.5).
+        - Evaluation uses greedy decoding and corpus BLEU.
+        - The final EOS token is excluded from BLEU references.
+    """
+
+    results = {}
+
+    # Define the two source-order configurations.
+    configurations = [
+        ("forward", False),
+        ("reversed", True)
+    ]
+
+    # Run the experiment independently for both configurations.
+    for name, reverse in configurations:
+
+        # Encode training and test sentence pairs.
+        train_examples = [
+            encode_pair(src, tgt, reverse=reverse)
+            for src, tgt in train_pairs
+        ]
+
+        test_examples = [
+            encode_pair(src, tgt, reverse=reverse)
+            for src, tgt in test_pairs
+        ]
+
+        # Reset the random seed so both models start with
+        # exactly the same initial parameter values.
+        torch.manual_seed(seed)
+
+        # Initialize the Seq2Seq model.
+        model = Seq2Seq(
+            len(SRC_VOCAB),
+            len(TGT_VOCAB),
+            hidden_dim=hidden_dim,
+            num_layers=num_layers,
+            init_range=init_range
+        )
+
+        # Train using the paper's specified learning-rate schedule.
+        losses = train_seq2seq(
+            model,
+            train_examples,
+            epochs,
+            batch_size=batch_size,
+            decay_start=max(0.0, epochs - 2.5),
+            seed=seed
+        )
+
+        # Evaluate test perplexity.
+        test_perplexity = perplexity(model, test_examples)
+
+        # Extract source sequences for greedy decoding.
+        test_sources = [
+            src_ids
+            for src_ids, _, _ in test_examples
+        ]
+
+        # Generate translations using greedy decoding.
+        candidates = greedy_decode(model, test_sources)
+
+        # Extract target references without their final EOS tokens.
+        references = [
+            tgt_out[:-1]
+            for _, _, tgt_out in test_examples
+        ]
+
+        # Calculate corpus BLEU on the test translations.
+        test_bleu = corpus_bleu(
+            candidates,
+            references
+        )
+
+        # Store all experiment results.
+        results[name] = {
+            "model": model,
+            "losses": losses,
+            "perplexity": test_perplexity,
+            "bleu": test_bleu
+        }
+
+    return results
+

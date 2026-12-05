@@ -23,6 +23,7 @@ python scaffold.py
 - [x] **11.** greedy_decode
 - [x] **12.** beam_search
 - [x] **13.** corpus_bleu
+- [x] **14.** reversal_experiment
 
 ---
 

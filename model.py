@@ -1013,3 +1013,200 @@ def greedy_decode(model, src_seqs, max_len=40):
 
     return results
 
+# Step 12 - beam_search
+def beam_search(model, src_ids, beam_size, max_len=40):
+    """
+    Perform left-to-right beam search decoding for one source sentence.
+
+    Each hypothesis stores:
+        - Its generated target token IDs.
+        - Its cumulative log-probability.
+        - Its current decoder hidden and cell states.
+
+    At every step, all active hypotheses are extended with every
+    possible target vocabulary token. Only the highest-scoring
+    beam_size extensions are retained.
+
+    Args:
+        model (Seq2Seq): Trained sequence-to-sequence model.
+        src_ids (list): Source sentence represented as token IDs.
+        beam_size (int): Maximum number of active hypotheses.
+        max_len (int): Maximum number of target tokens to generate.
+
+    Returns:
+        tuple:
+            ids (list): Best translation's token IDs, excluding
+                the final EOS token.
+            score (float): Total log-probability of the translation,
+                including the final EOS token when generated.
+
+    Notes:
+        - The encoder processes the source sentence only once.
+        - Decoding starts with EOS as the first decoder input.
+        - Completed hypotheses are removed from the active beam.
+        - The search stops early when the best completed hypothesis
+          cannot be beaten by any remaining active hypothesis.
+        - If no hypothesis generates EOS, the best active hypothesis
+          is returned.
+    """
+
+    if beam_size <= 0:
+        raise ValueError("beam_size must be a positive integer.")
+
+    if max_len < 0:
+        raise ValueError("max_len must be non-negative.")
+
+    # Switch the model to evaluation mode.
+    model.eval()
+
+    # Pad the source sentence into a batch of one.
+    src, lengths = pad_batch([src_ids])
+
+    # Determine the model's device safely.
+    # This also supports testing models without parameters.
+    parameter = next(model.parameters(), None)
+
+    if parameter is not None:
+        device = parameter.device
+    else:
+        buffer = next(model.buffers(), None)
+        device = buffer.device if buffer is not None else src.device
+
+    # Move the source tensor to the model's device.
+    src = src.to(device)
+
+    # Disable gradient computation during decoding.
+    with torch.no_grad():
+
+        # Encode the source sentence and obtain its initial state.
+        initial_state = model.encoder(src, lengths)
+
+        # A hypothesis is represented as:
+        # (generated_token_ids, cumulative_log_probability, decoder_state).
+        #
+        # Start with an empty translation, score 0, and encoder state.
+        beam = [
+            ([], 0.0, initial_state)
+        ]
+
+        # Store completed hypotheses separately.
+        completed = []
+
+        # Perform left-to-right beam search.
+        for _ in range(max_len):
+
+            # Store every possible one-token extension.
+            candidates = []
+
+            # Expand each active hypothesis.
+            for ids, score, state in beam:
+
+                # The decoder reads EOS for an empty prefix.
+                # Otherwise, it reads the most recently generated token.
+                last_token = ids[-1] if ids else EOS
+
+                tokens = torch.tensor(
+                    [[last_token]],
+                    dtype=torch.long,
+                    device=device
+                )
+
+                # Run the decoder using this hypothesis's state.
+                logits, new_state = model.decoder(tokens, state)
+
+                # Calculate log-probabilities over the vocabulary.
+                log_probs = F.log_softmax(
+                    logits[0, -1, :],
+                    dim=-1
+                )
+
+                # Extend the current hypothesis with every
+                # possible target vocabulary token.
+                for token_id in range(log_probs.size(0)):
+
+                    # Accumulate the total log-probability.
+                    new_score = score + log_probs[token_id].item()
+
+                    # Create the extended translation.
+                    new_ids = ids + [token_id]
+
+                    candidates.append(
+                        (new_ids, new_score, new_state)
+                    )
+
+            # Stop if there are no possible extensions.
+            if not candidates:
+                break
+
+            # Keep only the beam_size highest-scoring extensions.
+            candidates.sort(
+                key=lambda hypothesis: hypothesis[1],
+                reverse=True
+            )
+
+            candidates = candidates[:beam_size]
+
+            # Separate completed hypotheses from active hypotheses.
+            new_beam = []
+
+            for ids, score, new_state in candidates:
+
+                # A hypothesis ending in EOS is complete.
+                if ids[-1] == EOS:
+
+                    # Store the translation without its final EOS.
+                    completed.append(
+                        (ids[:-1], score)
+                    )
+
+                else:
+                    # Retain incomplete hypotheses for the next step.
+                    new_beam.append(
+                        (ids, score, new_state)
+                    )
+
+            # Update the active beam.
+            beam = new_beam
+
+            # Stop if no active hypotheses remain.
+            if not beam:
+                break
+
+            # Early stopping:
+            # Future extensions can only decrease log-probability.
+            # Therefore, stop when the best completed score is at
+            # least as high as the best remaining active score.
+            if completed:
+
+                best_complete_score = max(
+                    hypothesis[1] for hypothesis in completed
+                )
+
+                best_active_score = max(
+                    hypothesis[1] for hypothesis in beam
+                )
+
+                if best_complete_score >= best_active_score:
+                    break
+
+        # Return the highest-scoring completed translation, if any.
+        if completed:
+            best_ids, best_score = max(
+                completed,
+                key=lambda hypothesis: hypothesis[1]
+            )
+
+            return best_ids, float(best_score)
+
+        # If no hypothesis generated EOS, return the best active one.
+        if beam:
+            best_ids, best_score, _ = max(
+                beam,
+                key=lambda hypothesis: hypothesis[1]
+            )
+
+            return best_ids, float(best_score)
+
+        # Handle the case where no decoding steps were performed.
+        return [], 0.0
+

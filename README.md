@@ -21,6 +21,7 @@ python scaffold.py
 - [x] **9.** learning_rate
 - [x] **10.** train_seq2seq
 - [x] **11.** greedy_decode
+- [x] **12.** beam_search
 
 ---
 

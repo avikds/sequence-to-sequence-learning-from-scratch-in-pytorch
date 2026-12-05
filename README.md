@@ -11,6 +11,7 @@ python scaffold.py
 ## Steps
 
 - [x] **1.** make_pairs
+- [x] **2.** encode_pair
 
 ---
 

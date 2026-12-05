@@ -155,3 +155,68 @@ def make_pairs(n, seed, max_clauses=2):
 
     return pairs
 
+# Step 2 - encode_pair
+PAD, EOS = 0, 1
+
+SRC_VOCAB = (
+    ["<pad>", "<eos>"]
+    + NOUN_LIST
+    + ADJECTIVE_LIST
+    + VERB_LIST
+    + ["and"]
+)
+
+TGT_VOCAB = (
+    ["<pad>", "<eos>"]
+    + [NOUNS[w] for w in NOUN_LIST]
+    + [ADJECTIVES[w] for w in ADJECTIVE_LIST]
+    + [VERBS[w] for w in VERB_LIST]
+    + ["pa", "e"]
+)
+
+
+def encode_pair(src_words, tgt_words, reverse=False):
+    """
+    Convert a source-target sentence pair into integer token sequences.
+
+    Args:
+        src_words (list): Source sentence as a list of words.
+        tgt_words (list): Target sentence as a list of words.
+        reverse (bool): Whether to reverse the source word order.
+
+    Returns:
+        tuple:
+            src_ids (list): Source token IDs, optionally reversed.
+            tgt_in (list): EOS followed by target token IDs.
+            tgt_out (list): Target token IDs followed by EOS.
+
+    Notes:
+        - PAD (0) is reserved for batch padding and is not added here.
+        - EOS (1) marks the beginning of decoder input and the end
+          of the expected decoder output.
+        - Target sequences are never reversed.
+    """
+
+    # Create source and target vocabulary-to-ID mappings.
+    src_to_id = {word: idx for idx, word in enumerate(SRC_VOCAB)}
+    tgt_to_id = {word: idx for idx, word in enumerate(TGT_VOCAB)}
+
+    # Optionally reverse the source sentence without modifying the
+    # original input list.
+    if reverse:
+        src_words = list(reversed(src_words))
+
+    # Convert source words into token IDs.
+    src_ids = [src_to_id[word] for word in src_words]
+
+    # Convert target words into token IDs.
+    tgt_ids = [tgt_to_id[word] for word in tgt_words]
+
+    # Decoder input starts with EOS, followed by the target sequence.
+    tgt_in = [EOS] + tgt_ids
+
+    # Decoder output contains the target sequence followed by EOS.
+    tgt_out = tgt_ids + [EOS]
+
+    return src_ids, tgt_in, tgt_out
+

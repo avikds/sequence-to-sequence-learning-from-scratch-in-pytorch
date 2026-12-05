@@ -663,3 +663,68 @@ def perplexity(model, examples, batch_size=256):
     # Corpus-level perplexity.
     return math.exp(total_nll / total_tokens)
 
+# Step 8 - clip_gradient_norm
+def clip_gradient_norm(parameters, max_norm=5.0):
+    """
+    Clip the combined L2 norm of gradients to a maximum value.
+
+    Computes the L2 norm of all available gradients as if they
+    were concatenated into one long vector.
+
+    If the combined norm exceeds max_norm, every gradient is
+    scaled by the same factor so that the resulting norm equals
+    max_norm.
+
+    Args:
+        parameters (iterable): Model parameters whose gradients
+            should be clipped.
+        max_norm (float): Maximum allowed combined gradient norm.
+
+    Returns:
+        float: Original combined L2 gradient norm before clipping.
+
+    Notes:
+        - Parameters with grad=None are ignored.
+        - Gradients are modified in place.
+        - Gradient scaling is performed without tracking gradients.
+        - No PyTorch built-in gradient clipping utility is used.
+    """
+
+    # Collect all parameters that have computed gradients.
+    parameters = list(parameters)
+    grads = [
+        param.grad
+        for param in parameters
+        if param.grad is not None
+    ]
+
+    # Return zero if no gradients are available.
+    if not grads:
+        return 0.0
+
+    # Calculate the squared L2 norm of all gradients combined.
+    grad_norm_squared = sum(
+        torch.sum(grad.detach() ** 2)
+        for grad in grads
+    )
+
+    # Calculate the original combined L2 norm.
+    total_norm = torch.sqrt(grad_norm_squared)
+
+    # Convert the original norm into a Python float.
+    original_norm = total_norm.item()
+
+    # Clip gradients only when the combined norm exceeds max_norm.
+    if original_norm > max_norm:
+
+        # Calculate the common scaling factor.
+        scale = max_norm / original_norm
+
+        # Scale every gradient in place.
+        with torch.no_grad():
+            for grad in grads:
+                grad.mul_(scale)
+
+    # Return the norm before clipping.
+    return original_norm
+

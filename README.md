@@ -17,6 +17,7 @@ python scaffold.py
 - [x] **5.** Decoder
 - [x] **6.** Seq2Seq
 - [x] **7.** sentence_nll
+- [x] **8.** clip_gradient_norm
 
 ---
 

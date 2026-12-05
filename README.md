@@ -15,6 +15,7 @@ python scaffold.py
 - [x] **3.** bucket_batches
 - [x] **4.** Encoder
 - [x] **5.** Decoder
+- [x] **6.** Seq2Seq
 
 ---
 

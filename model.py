@@ -454,3 +454,82 @@ class Decoder(nn.Module):
 
         return logits, new_state
 
+# Step 6 - Seq2Seq
+class Seq2Seq(nn.Module):
+    """
+    Sequence-to-sequence learning model using stacked LSTM networks.
+
+    Combines an Encoder and Decoder without an attention mechanism.
+    The encoder's final hidden and cell states initialize the decoder.
+
+    All model parameters are initialized uniformly within the
+    specified range.
+    """
+
+    def __init__(
+        self,
+        src_vocab_size,
+        tgt_vocab_size,
+        embed_dim=32,
+        hidden_dim=64,
+        num_layers=2,
+        init_range=0.08
+    ):
+        """
+        Initialize the complete Seq2Seq model.
+
+        Args:
+            src_vocab_size (int): Number of tokens in the source vocabulary.
+            tgt_vocab_size (int): Number of tokens in the target vocabulary.
+            embed_dim (int): Dimension of token embeddings.
+            hidden_dim (int): Number of hidden units in each LSTM layer.
+            num_layers (int): Number of stacked LSTM layers.
+            init_range (float): Bound for uniform parameter initialization.
+        """
+        super().__init__()
+
+        # Initialize the encoder.
+        self.encoder = Encoder(
+            vocab_size=src_vocab_size,
+            embed_dim=embed_dim,
+            hidden_dim=hidden_dim,
+            num_layers=num_layers
+        )
+
+        # Initialize the decoder.
+        self.decoder = Decoder(
+            vocab_size=tgt_vocab_size,
+            embed_dim=embed_dim,
+            hidden_dim=hidden_dim,
+            num_layers=num_layers
+        )
+
+        # Initialize every parameter of the complete model uniformly.
+        # This includes embedding weights, LSTM weights and biases,
+        # and the decoder's linear output layer.
+        for param in self.parameters():
+            nn.init.uniform_(param, -init_range, init_range)
+
+    def forward(self, src, lengths, tgt_in):
+        """
+        Encode the source sequence and decode the target input sequence.
+
+        Args:
+            src (torch.Tensor): Padded source token IDs of shape (B, T).
+            lengths (torch.Tensor): Original source lengths of shape (B,).
+            tgt_in (torch.Tensor): Decoder input token IDs of shape (B, T').
+
+        Returns:
+            torch.Tensor: Decoder vocabulary logits of shape
+                (B, T', tgt_vocab_size).
+        """
+
+        # Encode the source and obtain its final hidden and cell states.
+        encoder_state = self.encoder(src, lengths)
+
+        # Initialize the decoder with the encoder's final states
+        # and generate logits for the supplied target input sequence.
+        logits, _ = self.decoder(tgt_in, encoder_state)
+
+        return logits
+

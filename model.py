@@ -220,3 +220,99 @@ def encode_pair(src_words, tgt_words, reverse=False):
 
     return src_ids, tgt_in, tgt_out
 
+# Step 3 - bucket_batches
+import torch
+
+
+def bucket_batches(lengths, batch_size, seed):
+    """
+    Group example indices into batches of similar sequence lengths.
+
+    The indices are sorted by (sequence length, original index),
+    divided into consecutive batches, and then the batch order
+    is shuffled using a seeded random number generator.
+
+    Args:
+        lengths (list): Source sequence lengths for all examples.
+        batch_size (int): Maximum number of examples per batch.
+        seed (int): Random seed used to shuffle the batch order.
+
+    Returns:
+        list: A list of batches, where each batch contains example indices.
+
+    Notes:
+        - Examples are sorted by length, with original index as a
+          tie-breaker.
+        - The final batch may contain fewer examples.
+        - Examples inside each batch are never shuffled.
+        - Every example index appears exactly once.
+    """
+    if batch_size <= 0:
+        raise ValueError("batch_size must be a positive integer.")
+
+    # Sort example indices by sequence length, then by original index.
+    sorted_indices = sorted(
+        range(len(lengths)),
+        key=lambda i: (lengths[i], i)
+    )
+
+    # Divide the sorted indices into consecutive batches.
+    batches = [
+        sorted_indices[i:i + batch_size]
+        for i in range(0, len(sorted_indices), batch_size)
+    ]
+
+    # Shuffle the order of batches without changing their contents.
+    random.Random(seed).shuffle(batches)
+
+    return batches
+
+
+def pad_batch(seqs):
+    """
+    Pad a batch of variable-length token sequences with PAD.
+
+    Padding is applied to the right so that every sequence
+    has the same length as the longest sequence in the batch.
+
+    Args:
+        seqs (list): A list of token ID sequences.
+
+    Returns:
+        tuple:
+            ids (torch.Tensor): Long tensor of shape (B, L),
+                containing the padded sequences.
+            lengths (torch.Tensor): Long tensor of shape (B,),
+                containing the original sequence lengths.
+
+    Notes:
+        - PAD is used exclusively for padding.
+        - Original sequence lengths are preserved.
+        - Sequences are padded on the right.
+    """
+    # Calculate the original length of every sequence.
+    lengths = torch.tensor(
+        [len(seq) for seq in seqs],
+        dtype=torch.long
+    )
+
+    # Find the maximum sequence length in the batch.
+    longest = max((len(seq) for seq in seqs), default=0)
+
+    # Initialize the padded tensor with PAD tokens.
+    ids = torch.full(
+        (len(seqs), longest),
+        fill_value=PAD,
+        dtype=torch.long
+    )
+
+    # Copy each sequence into the tensor, leaving PAD on the right.
+    for i, seq in enumerate(seqs):
+        if len(seq) > 0:
+            ids[i, :len(seq)] = torch.tensor(
+                seq,
+                dtype=torch.long
+            )
+
+    return ids, lengths
+

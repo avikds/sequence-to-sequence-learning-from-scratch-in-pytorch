@@ -901,3 +901,115 @@ def train_seq2seq(
 
     return losses
 
+# Step 11 - greedy_decode
+def greedy_decode(model, src_seqs, max_len=40):
+    """
+    Translate a batch of source sequences using greedy decoding.
+
+    At each decoding step, the most likely next token is selected
+    and fed back into the decoder.
+
+    Args:
+        model: Trained Seq2Seq model or compatible decoding model.
+        src_seqs (list): List of source sequences containing token IDs.
+        max_len (int): Maximum number of target tokens to generate
+            per sentence, excluding EOS.
+
+    Returns:
+        list: Generated target token ID lists, with EOS excluded.
+
+    Notes:
+        - The model is switched to evaluation mode.
+        - Gradient computation is disabled.
+        - Decoding starts with EOS for every sentence.
+        - Each sentence stops independently when EOS is generated.
+        - Generation stops when all sentences finish or max_len
+          tokens have been generated.
+    """
+
+    if max_len < 0:
+        raise ValueError("max_len must be non-negative.")
+
+    if not src_seqs:
+        return []
+
+    # Switch the model to evaluation mode.
+    model.eval()
+
+    # Pad the source sequences into a batch.
+    src, lengths = pad_batch(src_seqs)
+
+    # Determine the model's device safely.
+    # Some test models have no parameters, so provide fallbacks.
+    parameter = next(model.parameters(), None)
+
+    if parameter is not None:
+        device = parameter.device
+    else:
+        buffer = next(model.buffers(), None)
+        device = buffer.device if buffer is not None else src.device
+
+    # Move the source tensor to the appropriate device.
+    src = src.to(device)
+
+    batch_size = len(src_seqs)
+
+    # Store generated token IDs for each sentence.
+    results = [[] for _ in range(batch_size)]
+
+    # Track which sentences have generated EOS.
+    finished = [False] * batch_size
+
+    # Disable gradient computation during decoding.
+    with torch.no_grad():
+
+        # Encode the source sequences.
+        state = model.encoder(src, lengths)
+
+        # Initialize every decoder sequence with EOS.
+        tokens = torch.full(
+            (batch_size, 1),
+            EOS,
+            dtype=torch.long,
+            device=device
+        )
+
+        # Generate target tokens one step at a time.
+        for _ in range(max_len):
+
+            # Decode the current input token.
+            logits, state = model.decoder(tokens, state)
+
+            # Select the most likely token for each sentence.
+            next_tokens = logits[:, -1, :].argmax(dim=-1)
+
+            # Update each sentence independently.
+            for i in range(batch_size):
+
+                # Ignore sentences that have already finished.
+                if finished[i]:
+                    continue
+
+                next_id = next_tokens[i].item()
+
+                # Stop when the first EOS token is generated.
+                if next_id == EOS:
+                    finished[i] = True
+                else:
+                    results[i].append(next_id)
+
+            # Stop if every sentence has generated EOS.
+            if all(finished):
+                break
+
+            # Use EOS as the next input for already-finished sentences.
+            next_tokens = next_tokens.masked_fill(
+                torch.tensor(finished, dtype=torch.bool, device=device),
+                EOS
+            )
+
+            # Feed predictions into the next decoding step.
+            tokens = next_tokens.unsqueeze(1)
+
+    return results
+

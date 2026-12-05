@@ -20,6 +20,7 @@ python scaffold.py
 - [x] **8.** clip_gradient_norm
 - [x] **9.** learning_rate
 - [x] **10.** train_seq2seq
+- [x] **11.** greedy_decode
 
 ---
 
